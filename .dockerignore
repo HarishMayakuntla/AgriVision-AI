@@ -1,0 +1,12 @@
+
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.git/
+.ipynb_checkpoints/
+notebooks/
+output/
+dataset/binary_dataset/
+dataset/validation/
