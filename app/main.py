@@ -6,12 +6,13 @@ import tempfile
 import os
 import io
 
+from src.validator import validate_tomato_leaf
 from app.predictor import predict_disease
 
 app = FastAPI(
     title="AgriVision-AI API",
     description="Tomato Plant Disease Detection API",
-    version="1.1.0"
+    version="2.0.0"
 )
 
 MAX_FILE_SIZE = 5 * 1024 * 1024  # 5 MB
@@ -78,16 +79,46 @@ async def predict(file: UploadFile = File(...)):
             temp_file.write(contents)
             temp_path = temp_file.name
 
-        disease, confidence = predict_disease(temp_path)
+        # Stage 1: Tomato Leaf Validation
+        is_tomato, validator_confidence = validate_tomato_leaf(
+            temp_path
+        )
+
+        if not is_tomato:
+            return {
+                "filename": file.filename,
+                "is_tomato_leaf": False,
+                "validator_confidence": round(
+                    validator_confidence, 2
+                ),
+                "message": "Uploaded image is not a tomato leaf",
+                "status": "Prediction rejected"
+            }
+
+        # Stage 2: Tomato Disease Prediction
+        disease, disease_confidence = predict_disease(
+            temp_path
+        )
 
         return {
             "filename": file.filename,
+            "is_tomato_leaf": True,
+            "validator_confidence": round(
+                validator_confidence, 2
+            ),
             "predicted_disease": disease,
-            "confidence": round(confidence, 2),
+            "disease_confidence": round(
+                disease_confidence, 2
+            ),
             "status": "Prediction successful"
         }
 
-    except Exception:
+    except HTTPException:
+        raise
+
+    except Exception as e:
+        print("Prediction Error:", str(e))
+
         raise HTTPException(
             status_code=500,
             detail="An error occurred during disease prediction"
@@ -96,4 +127,5 @@ async def predict(file: UploadFile = File(...)):
     finally:
         if temp_path and os.path.exists(temp_path):
             os.remove(temp_path)
+
         await file.close()

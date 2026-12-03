@@ -29,3 +29,15 @@ for class_name in ["tomato_leaf", "not_tomato_leaf"]:
             "| Predicted:", predicted_class,
             "| Confidence:", round(confidence, 2), "%"
         )
+
+
+
+
+# from src.validator import validate_tomato_leaf
+
+# image_path = r"C:\Users\mayak\OneDrive\Pictures\Saved Pictures\HARI.jpg"
+
+# is_tomato, confidence = validate_tomato_leaf(image_path)
+
+# print("Is Tomato Leaf:", is_tomato)
+# print("Confidence:", round(confidence, 2), "%")
