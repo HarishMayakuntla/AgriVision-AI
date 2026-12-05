@@ -21,3 +21,5 @@ COPY models/ ./models/
 COPY streamlit_app.py .
 
 EXPOSE 8000 8501
+
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
