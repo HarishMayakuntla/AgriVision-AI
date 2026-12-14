@@ -2,23 +2,30 @@
 import streamlit as st
 import tensorflow as tf
 import numpy as np
-from pathlib import Path
-from PIL import Image
 
-# Project paths
+from pathlib import Path
+from PIL import Image, ImageOps
+from io import BytesIO
+
+
+# =====================================
+# 1. PROJECT CONFIGURATION
+# =====================================
+
 PROJECT_PATH = Path(__file__).resolve().parent
 
 DISEASE_MODEL_PATH = (
-    PROJECT_PATH / "models" /
-    "tomato_disease_mobilenetv2_finetuned.keras"
+    PROJECT_PATH
+    / "models"
+    / "tomato_disease_mobilenetv2_finetuned.keras"
 )
 
 VALIDATOR_MODEL_PATH = (
-    PROJECT_PATH / "models" /
-    "tomato_leaf_validator_mobilenetv2.keras"
+    PROJECT_PATH
+    / "models"
+    / "tomato_leaf_validator_mobilenetv2.keras"
 )
 
-# Disease class names
 CLASS_NAMES = [
     "Tomato_Bacterial_spot",
     "Tomato_Early_blight",
@@ -32,32 +39,58 @@ CLASS_NAMES = [
     "Tomato__Tomato_YellowLeaf__Curl_Virus"
 ]
 
-# Page configuration
+
+# =====================================
+# 2. STREAMLIT PAGE CONFIGURATION
+# =====================================
+
 st.set_page_config(
     page_title="AgriVision AI",
     page_icon="🌱",
     layout="centered"
 )
 
-# Load both models
-@st.cache_resource
+
+# =====================================
+# 3. LOAD ML MODELS
+# =====================================
+
+@st.cache_resource(show_spinner=False)
 def load_models():
 
+    # Check model files
+    if not DISEASE_MODEL_PATH.exists():
+        raise FileNotFoundError(
+            f"Disease model not found: {DISEASE_MODEL_PATH}"
+        )
+
+    if not VALIDATOR_MODEL_PATH.exists():
+        raise FileNotFoundError(
+            f"Validator model not found: {VALIDATOR_MODEL_PATH}"
+        )
+
+    # Load models for inference
     disease_model = tf.keras.models.load_model(
-        DISEASE_MODEL_PATH
+        DISEASE_MODEL_PATH,
+        compile=False
     )
 
     validator_model = tf.keras.models.load_model(
-        VALIDATOR_MODEL_PATH
+        VALIDATOR_MODEL_PATH,
+        compile=False
     )
 
     return disease_model, validator_model
 
 
-# Image preprocessing
+# =====================================
+# 4. IMAGE PREPROCESSING
+# =====================================
+
 def prepare_image(image):
 
     image = image.convert("RGB")
+
     image = image.resize((160, 160))
 
     image_array = np.array(
@@ -73,7 +106,10 @@ def prepare_image(image):
     return image_array
 
 
-# Tomato leaf validation
+# =====================================
+# 5. TOMATO LEAF VALIDATION
+# =====================================
+
 def validate_tomato_leaf(
     image_array,
     validator_model
@@ -85,8 +121,13 @@ def validate_tomato_leaf(
     )
 
     tomato_probability = float(
-        prediction[0][0]
+        np.asarray(prediction).reshape(-1)[0]
     )
+
+    if not 0 <= tomato_probability <= 1:
+        raise ValueError(
+            "Invalid validator model probability."
+        )
 
     if tomato_probability >= 0.5:
 
@@ -95,12 +136,16 @@ def validate_tomato_leaf(
     return False, (1 - tomato_probability) * 100
 
 
-# Disease prediction
+# =====================================
+# 6. DISEASE PREDICTION
+# =====================================
+
 def predict_disease(
     image_array,
     disease_model
 ):
 
+    # MobileNetV2 preprocessing
     processed_image = (
         tf.keras.applications.mobilenet_v2.preprocess_input(
             image_array.copy()
@@ -111,6 +156,11 @@ def predict_disease(
         processed_image,
         verbose=0
     )
+
+    if predictions.shape[-1] != len(CLASS_NAMES):
+        raise ValueError(
+            "Model output does not match the disease class list."
+        )
 
     predicted_index = int(
         np.argmax(predictions[0])
@@ -125,7 +175,10 @@ def predict_disease(
     return disease, confidence
 
 
-# Application UI
+# =====================================
+# 7. APPLICATION UI
+# =====================================
+
 st.title("🌱 AgriVision-AI")
 
 st.subheader(
@@ -139,7 +192,10 @@ st.write(
 st.divider()
 
 
-# Image upload
+# =====================================
+# 8. IMAGE UPLOAD
+# =====================================
+
 uploaded_file = st.file_uploader(
     "Choose a Tomato Leaf Image",
     type=["jpg", "jpeg", "png"]
@@ -150,15 +206,24 @@ if uploaded_file is not None:
 
     try:
 
+        # Read uploaded image safely
+        image_bytes = uploaded_file.getvalue()
+
         image = Image.open(
-            uploaded_file
+            BytesIO(image_bytes)
+        )
+
+        image = ImageOps.exif_transpose(
+            image
         ).convert("RGB")
 
         st.success(
             "Image uploaded successfully!"
         )
 
-        st.subheader("📷 Uploaded Image")
+        st.subheader(
+            "📷 Uploaded Image"
+        )
 
         st.image(
             image,
@@ -168,7 +233,10 @@ if uploaded_file is not None:
 
         st.divider()
 
-        # Prediction button
+        # =====================================
+        # 9. PREDICTION BUTTON
+        # =====================================
+
         if st.button(
             "🔍 Predict Disease",
             type="primary"
@@ -180,15 +248,17 @@ if uploaded_file is not None:
 
                 try:
 
+                    # Load both models
                     disease_model, validator_model = (
                         load_models()
                     )
 
+                    # Prepare image
                     image_array = prepare_image(
                         image
                     )
 
-                    # Step 1: Validate tomato leaf
+                    # Step 1: Tomato validation
                     is_tomato, validator_confidence = (
                         validate_tomato_leaf(
                             image_array,
@@ -213,7 +283,7 @@ if uploaded_file is not None:
 
                         st.divider()
 
-                        # Step 2: Predict disease
+                        # Step 2: Disease prediction
                         disease, disease_confidence = (
                             predict_disease(
                                 image_array,
