@@ -13,18 +13,19 @@ MODEL_PATH = (
     / "tomato_disease_mobilenetv2_finetuned.keras"
 )
 
-# Dataset path
-DATASET_PATH = PROJECT_PATH / "dataset" / "raw"
-
-# Load trained model
-model = tf.keras.models.load_model(MODEL_PATH)
-
-# Get class names
-class_names = sorted([
-    folder.name
-    for folder in DATASET_PATH.iterdir()
-    if folder.is_dir()
-])
+# Class names in the same alphabetical order used during training
+class_names = [
+    "Tomato_Bacterial_spot",
+    "Tomato_Early_blight",
+    "Tomato_healthy",
+    "Tomato_Late_blight",
+    "Tomato_Leaf_Mold",
+    "Tomato_Septoria_leaf_spot",
+    "Tomato_Spider_mites_Two_spotted_spider_mite",
+    "Tomato__Target_Spot",
+    "Tomato__Tomato_mosaic_virus",
+    "Tomato__Tomato_YellowLeaf__Curl_Virus"
+]
 
 
 def predict_disease(image_path):

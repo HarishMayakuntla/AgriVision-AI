@@ -1,26 +1,115 @@
 
 import streamlit as st
-import requests
+import tensorflow as tf
+import numpy as np
+from pathlib import Path
 from PIL import Image
-from io import BytesIO
-import os
-import base64
 
-# API Configuration
-API_URL = os.getenv(
-    "API_URL",
-    "http://backend:8000/predict"
+# Project paths
+PROJECT_PATH = Path(__file__).resolve().parent
+
+DISEASE_MODEL_PATH = (
+    PROJECT_PATH
+    / "models"
+    / "tomato_disease_mobilenetv2_finetuned.keras"
 )
 
-# Page Configuration
+VALIDATOR_MODEL_PATH = (
+    PROJECT_PATH
+    / "models"
+    / "tomato_leaf_validator_mobilenetv2.keras"
+)
+
+# Same alphabetical class order used during training
+CLASS_NAMES = [
+    "Tomato_Bacterial_spot",
+    "Tomato_Early_blight",
+    "Tomato_healthy",
+    "Tomato_Late_blight",
+    "Tomato_Leaf_Mold",
+    "Tomato_Septoria_leaf_spot",
+    "Tomato_Spider_mites_Two_spotted_spider_mite",
+    "Tomato__Target_Spot",
+    "Tomato__Tomato_mosaic_virus",
+    "Tomato__Tomato_YellowLeaf__Curl_Virus"
+]
+
+# Page configuration
 st.set_page_config(
     page_title="AgriVision AI",
     page_icon="🌱",
     layout="centered"
 )
 
-# Application Title
+# Load models only once
+@st.cache_resource
+def load_models():
+
+    disease_model = tf.keras.models.load_model(
+        DISEASE_MODEL_PATH
+    )
+
+    validator_model = tf.keras.models.load_model(
+        VALIDATOR_MODEL_PATH
+    )
+
+    return disease_model, validator_model
+
+
+# Image preprocessing
+def prepare_image(image):
+
+    image = image.convert("RGB")
+    image = image.resize((160, 160))
+
+    image_array = np.array(image, dtype=np.float32)
+    image_array = np.expand_dims(image_array, axis=0)
+
+    return image_array
+
+
+# Tomato leaf validation
+def validate_tomato_leaf(image_array, validator_model):
+
+    prediction = validator_model.predict(
+        image_array,
+        verbose=0
+    )
+
+    tomato_probability = float(prediction[0][0])
+
+    if tomato_probability >= 0.5:
+        return True, tomato_probability * 100
+
+    return False, (1 - tomato_probability) * 100
+
+
+# Disease prediction
+def predict_disease(image_array, disease_model):
+
+    processed_image = tf.keras.applications.mobilenet_v2.preprocess_input(
+        image_array.copy()
+    )
+
+    predictions = disease_model.predict(
+        processed_image,
+        verbose=0
+    )
+
+    predicted_index = int(np.argmax(predictions[0]))
+
+    disease = CLASS_NAMES[predicted_index]
+
+    confidence = float(
+        predictions[0][predicted_index] * 100
+    )
+
+    return disease, confidence
+
+
+# Application UI
 st.title("🌱 AgriVision-AI")
+
 st.subheader("Tomato Plant Disease Detection")
 
 st.write(
@@ -29,137 +118,92 @@ st.write(
 
 st.divider()
 
-# Image Upload
+# Image upload
 uploaded_file = st.file_uploader(
     "Choose a Tomato Leaf Image",
     type=["jpg", "jpeg", "png"]
 )
 
-# Display Image Immediately After Upload
 if uploaded_file is not None:
 
-    image_bytes = uploaded_file.getvalue()
-
     try:
-        # Validate and load image
-        image = Image.open(BytesIO(image_bytes))
-        image.load()
+        image = Image.open(uploaded_file).convert("RGB")
 
         st.success("Image uploaded successfully!")
 
         st.subheader("📷 Uploaded Image")
 
-        # Convert image to Base64
-        encoded_image = base64.b64encode(
-            image_bytes
-        ).decode("utf-8")
-
-        # Display image directly in browser
-        st.markdown(
-            f"""
-            <div style="text-align:center;">
-                <img
-                    src="data:{uploaded_file.type};base64,{encoded_image}"
-                    style="
-                        width:100%;
-                        max-width:500px;
-                        height:auto;
-                        border-radius:12px;
-                        object-fit:contain;
-                    "
-                />
-            </div>
-            """,
-            unsafe_allow_html=True
+        st.image(
+            image,
+            caption=uploaded_file.name,
+            use_container_width=True
         )
-
-        st.caption(uploaded_file.name)
 
         st.divider()
 
-        # Prediction Button
         if st.button(
             "🔍 Predict Disease",
             type="primary"
         ):
 
-            with st.spinner("Analyzing image... Please wait"):
+            with st.spinner("Loading models and analyzing image..."):
 
                 try:
-                    response = requests.post(
-                        API_URL,
-                        files={
-                            "file": (
-                                uploaded_file.name,
-                                image_bytes,
-                                uploaded_file.type
-                            )
-                        },
-                        timeout=120
+                    disease_model, validator_model = load_models()
+
+                    image_array = prepare_image(image)
+
+                    is_tomato, validator_confidence = validate_tomato_leaf(
+                        image_array,
+                        validator_model
                     )
 
-                    if response.status_code == 200:
+                    st.subheader("📊 Prediction Results")
 
-                        result = response.json()
+                    if is_tomato:
 
-                        st.subheader("📊 Prediction Results")
+                        st.success("✅ Tomato Leaf Detected!")
 
-                        if result["is_tomato_leaf"]:
+                        st.metric(
+                            "Leaf Validation Confidence",
+                            f"{validator_confidence:.2f}%"
+                        )
 
-                            st.success(
-                                "✅ Tomato Leaf Detected!"
-                            )
+                        st.divider()
 
-                            st.metric(
-                                "Leaf Validation Confidence",
-                                f'{result["validator_confidence"]}%'
-                            )
+                        disease, disease_confidence = predict_disease(
+                            image_array,
+                            disease_model
+                        )
 
-                            st.divider()
+                        st.subheader("🌿 Disease Detection")
 
-                            st.subheader(
-                                "🌿 Disease Detection"
-                            )
+                        st.write(
+                            f"**Predicted Disease:** {disease}"
+                        )
 
-                            st.write(
-                                f'**Predicted Disease:** '
-                                f'{result["predicted_disease"]}'
-                            )
+                        st.metric(
+                            "Disease Confidence",
+                            f"{disease_confidence:.2f}%"
+                        )
 
-                            st.metric(
-                                "Disease Confidence",
-                                f'{result["disease_confidence"]}%'
-                            )
-
-                            st.success(
-                                "Prediction Successful!"
-                            )
-
-                        else:
-
-                            st.error(
-                                "❌ This image is not recognized "
-                                "as a tomato leaf."
-                            )
-
-                            st.metric(
-                                "Validation Confidence",
-                                f'{result["validator_confidence"]}%'
-                            )
+                        st.success("Prediction Successful!")
 
                     else:
 
                         st.error(
-                            f"API Error: {response.status_code}"
+                            "❌ This image is not recognized "
+                            "as a tomato leaf."
                         )
 
-                        st.write(response.text)
+                        st.metric(
+                            "Validation Confidence",
+                            f"{validator_confidence:.2f}%"
+                        )
 
-                except requests.exceptions.RequestException as error:
+                except Exception as error:
 
-                    st.error(
-                        f"API Connection Error: {error}"
-                    )
+                    st.error(f"Prediction Error: {error}")
 
     except Exception as error:
 
